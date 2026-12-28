@@ -1,10 +1,20 @@
-from pydantic import BaseModel, Field, computed_field, field_validator
+import math
+
+from pydantic import BaseModel, ConfigDict, model_validator, Field, computed_field, field_validator
 from typing import Literal, Annotated
 from config.city_tier import tier_1_cities, tier_2_cities
 
 
 # pydantic model to validate incoming data
 class UserInput(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False, extra="forbid")
+
+    @model_validator(mode="after")
+    def check_bmi(self):
+        if not self.height ** 2 or not math.isfinite(self.bmi):
+            raise ValueError("Check weight and height")
+        return self
+
 
     age: Annotated[int, Field(..., gt=0, lt=120, description='Age of the user')]
     weight: Annotated[float, Field(..., gt=0, description='Weight of the user')]
@@ -18,8 +28,10 @@ class UserInput(BaseModel):
     @field_validator('city')
     @classmethod
     def normalize_city(cls, v: str) -> str:
-        v = v.strip().title()
-        return v
+        city = " ".join(v.split()).title()
+        if not city:
+            raise ValueError("Enter a city")
+        return {"Bengaluru": "Bangalore", "New Delhi": "Delhi"}.get(city, city)
     
     @computed_field
     @property

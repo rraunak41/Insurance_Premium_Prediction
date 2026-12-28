@@ -1,19 +1,25 @@
+from typing import Annotated
+
 from pydantic import BaseModel, Field
-from typing import Dict
+
+Probability = Annotated[float, Field(ge=0, le=1)]
+
+
+class Features(BaseModel):
+    bmi: float
+    age_group: str
+    lifestyle_risk: str
+    city_tier: int
+    income_lpa: float
+    occupation: str
+
 
 class PredictionResponse(BaseModel):
-    predicted_category: str = Field(
-        ...,
-        description="The predicted insurance premium category",
-        example="High"
-    )
-    confidence: float = Field(
-        ...,
-        description="Model's confidence score for the predicted class (range: 0 to 1)",
-        example=0.8432
-    )
-    class_probabilities: Dict[str, float] = Field(
-        ...,
-        description="Probability distribution across all possible classes",
-        example={"Low": 0.01, "Medium": 0.15, "High": 0.84}
-    )
+    predicted_category: str
+    confidence: Probability
+    class_probabilities: dict[str, Probability]
+
+
+class PredictionResult(BaseModel):
+    response: PredictionResponse
+    features: Features

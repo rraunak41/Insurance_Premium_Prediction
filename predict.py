@@ -1,32 +1,48 @@
+"""Inference boundary for a trusted, operator-provided sklearn artifact."""
+import logging
+import math
+import os
 import pickle
+from pathlib import Path
+
 import pandas as pd
 
-# import the ml model
-with open('model.pkl', 'rb') as f:
-    model = pickle.load(f)
+MODEL_VERSION = "1.0.0"
+COLUMNS = ("bmi", "age_group", "lifestyle_risk", "city_tier", "income_lpa", "occupation")
+log = logging.getLogger(__name__)
 
-# MLFlow
-MODEL_VERSION = '1.0.0'
 
-# Get class labels from model (important for matching probabilities to class names)
-class_labels = model.classes_.tolist()
+def load_model():
+    path = Path(os.getenv("MODEL_PATH") or Path(__file__).with_name("model.pkl"))
+    try:
+        with path.open("rb") as file:
+            model = pickle.load(file)
+        if not all(callable(getattr(model, method, None)) for method in ("predict", "predict_proba")):
+            raise ValueError("Expected a probability classifier")
+        labels = list(map(str, model.classes_))
+        if len(set(labels)) != len(labels) or len(labels) < 2:
+            raise ValueError("Invalid model labels")
+        if tuple(getattr(model, "feature_names_in_", COLUMNS)) != COLUMNS:
+            raise ValueError("Unexpected feature names or order")
+        return model
+    except FileNotFoundError:
+        log.warning("Model missing. Only feature preview is available.")
+    except Exception:
+        log.exception("Could not initialize classifier")
+    return None
 
-def predict_output(user_input: dict):
 
-    df = pd.DataFrame([user_input])
-
-    # Predict the class
-    predicted_class = model.predict(df)[0]
-
-    # Get probabilities for all classes
-    probabilities = model.predict_proba(df)[0]
-    confidence = max(probabilities)
-    
-    # Create mapping: {class_name: probability}
-    class_probs = dict(zip(class_labels, map(lambda p: round(p, 4), probabilities)))
-
+def predict_output(model, features):
+    frame = pd.DataFrame([features], columns=COLUMNS)
+    label = str(model.predict(frame)[0])
+    scores = list(map(float, model.predict_proba(frame)[0]))
+    if not all(math.isfinite(x) and 0 <= x <= 1 for x in scores) or not math.isclose(
+        sum(scores), 1, abs_tol=1e-6
+    ):
+        raise ValueError("Invalid class probabilities")
+    probabilities = dict(zip(map(str, model.classes_), scores, strict=True))
     return {
-        "predicted_category": predicted_class,
-        "confidence": round(confidence, 4),
-        "class_probabilities": class_probs
+        "predicted_category": label,
+        "confidence": probabilities[label],
+        "class_probabilities": probabilities,
     }
