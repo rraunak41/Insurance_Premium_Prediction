@@ -1,281 +1,97 @@
-# Insurance Premium Prediction
+# Insurance premium explorer
 
-A machine learning web application that predicts an **insurance premium category** from user-provided demographic, lifestyle, income, city, and occupation information.
+Compare two fictional profiles that differ only by city. Inspect the six features
+that reach a scikit-learn classifier, then compare category scores in percentage
+points when a trained classifier is available. The output is an educational
+category estimate. It does not calculate a premium amount.
 
-The project uses a **FastAPI backend** for model inference and a **Streamlit frontend** for the user interface. The application is containerized with **Docker** and deployed on **AWS EC2**.
+## Run locally
 
-## 🚀 Live Demo
+Use Python 3.12 in a virtual environment. From the project root run
 
-**AWS Live Application:**  
-http://13.233.131.56:8501
-
-> The live application is hosted on an AWS EC2 instance. Availability depends on the EC2 instance being running and its current public IP address.
-
-## ✨ Features
-
-- Machine-learning based insurance premium category prediction
-- FastAPI REST API for model inference
-- Pydantic-based request/response validation
-- Interactive Streamlit frontend
-- Prediction confidence and class probabilities
-- Dockerized backend and frontend
-- Docker Compose support for local multi-container deployment
-- Deployed on AWS EC2
-- Docker images published to Docker Hub
-
-## 🏗️ Architecture
-
-```text
-                    User
-                     |
-                     v
-          +----------------------+
-          |  Streamlit Frontend  |
-          |      Port 8501       |
-          +----------+-----------+
-                     |
-                     | HTTP
-                     v
-          +----------------------+
-          |    FastAPI Backend   |
-          |      Port 8000       |
-          +----------+-----------+
-                     |
-                     v
-          +----------------------+
-          |  ML Model (model.pkl)|
-          +----------------------+
-
-AWS EC2
-└── Docker
-    ├── frontend container : 8501
-    └── backend container  : 8000 (internal)
+```sh
+python -m pip install -r requirements.txt
+python -m uvicorn app:app --host 127.0.0.1 --port 8000
 ```
 
-The backend is kept private inside the Docker network. Only the Streamlit frontend port (**8501**) is exposed publicly.
+In another terminal with the same environment activated, start the dashboard.
 
-## 🛠️ Tech Stack
-
-- **Python**
-- **FastAPI**
-- **Uvicorn**
-- **Streamlit**
-- **Pandas**
-- **NumPy**
-- **Scikit-learn**
-- **Pydantic**
-- **Docker**
-- **Docker Compose**
-- **AWS EC2**
-- **Docker Hub**
-
-## 📁 Project Structure
-
-```text
-Insurance_Premium_Prediction/
-│
-├── config/
-│   └── city_tier.py
-│
-├── schema/
-│   ├── prediction_response.py
-│   └── user_input.py
-│
-├── app.py
-├── frontend.py
-├── predict.py
-├── model.pkl
-│
-├── Dockerfile
-├── Dockerfile.frontend
-├── docker-compose.yml
-│
-├── requirements-backend.txt
-├── requirements-frontend.txt
-├── requirements.txt
-├── .dockerignore
-├── .gitignore
-└── README.md
+```sh
+python -m streamlit run frontend.py
 ```
 
-## 🔌 API Endpoints
+Open [Streamlit](http://localhost:8501) or [interactive API docs](http://localhost:8000/docs).
+Set API_URL to the backend base URL if using a different host or port.
 
-### Home
+## Two-minute walkthrough
 
-`GET /`
+1. Keep the default sample and click **Analyze profile**. Mumbai maps to tier 1
+   and Ranchi to tier 2. All five other model inputs remain fixed.
+2. Change the second city to Pune. The previous results clear immediately.
+   Analyze again. Both cities map to tier 1, so the feature vectors are identical.
+3. Expand **How the inputs are calculated**. Explain the distinction between the
+   hand-written feature rules and the learned classifier. Unknown cities fall
+   into tier 3, so typos can change the input.
+4. With a model installed, compare scores. A change from 0.30 to 0.42 is an
+   increase of 12 percentage points. This is an illustrative calculation.
+   A controlled input change demonstrates model sensitivity, not causation.
 
-Returns a basic API status message.
+## Model contract and limitations
 
-### Health Check
+The trained model is excluded from Git. A fresh clone starts in feature preview
+mode with no synthetic predictions. Place a trusted model.pkl beside predict.py
+or set MODEL_PATH to a trusted local file and restart the API. Pickle can execute
+code on load. Never use an artifact from an untrusted source.
 
-`GET /health`
+The estimator must expose classes_, predict and predict_proba. Input is a
+one-row pandas DataFrame ordered as follows.
 
-Example response:
+| Feature | Input rule |
+| --- | --- |
+| bmi | Weight in kg divided by squared height in metres |
+| age_group | young, adult, middle_aged or senior at boundaries 25, 45 and 60 |
+| lifestyle_risk | high for smokers with BMI above 30, otherwise medium for smokers or BMI above 27, otherwise low |
+| city_tier | Configured tier 1 or 2, otherwise 3 |
+| income_lpa | Annual income in lakh rupees |
+| occupation | One of the seven categories in the request schema |
 
-```json
-{
-  "status": "OK",
-  "version": "1.0.0",
-  "model_loaded": true
-}
+The city lists and lifestyle flags are project-specific assumptions. The training
+data, evaluation split and calibration report are absent from this repository.
+Use fictional inputs only. Avoid real underwriting decisions or accuracy claims.
+
+## API
+
+| Route | Behavior |
+| --- | --- |
+| GET /health | Service status, configured version and model_loaded |
+| GET /ready | 200 for a loaded classifier, 503 in preview mode |
+| POST /preview | Validated feature vector, no model required |
+| POST /predict | Existing response object plus the exact features used |
+
+The prediction response contains predicted_category, confidence for that
+specific label and class_probabilities keyed by the estimator's class order.
+Invalid profiles return 422. Missing models return 503. Inference failures
+return a generic 500 without exposing exception text.
+
+## Tests
+
+```sh
+python -m pip install -r requirements-test.txt
+python -m unittest -v
 ```
 
-### Prediction
+The tests exercise API and Streamlit behavior with temporary files and a
+scikit-learn DummyClassifier. No production artifact is read. These checks
+measure software behavior only.
 
-`POST /predict`
+## Docker and deployment
 
-The endpoint accepts the validated user input and returns:
+Run `docker compose up --build` to start the frontend on port 8501 and FastAPI
+on the internal network at http://backend:8000. The current backend Dockerfile
+copies the project directory, including model.pkl if present. Keep images with
+private models in a private registry or mount the artifact at runtime.
 
-- Predicted insurance premium category
-- Prediction confidence
-- Class probabilities
-
-Interactive API documentation is available through FastAPI Swagger UI at:
-
-`/docs`
-
-When running locally:
-
-http://localhost:8000/docs
-
-## 🐳 Docker
-
-The application is split into two containers:
-
-- **Backend:** FastAPI + ML model
-- **Frontend:** Streamlit UI
-
-### Docker Hub Images
-
-- Backend: https://hub.docker.com/r/rraunak41/insurance-backend
-- Frontend: https://hub.docker.com/r/rraunak41/insurance-frontend
-
-### Run with Docker Compose
-
-```bash
-docker compose up --build
-```
-
-Then open:
-
-http://localhost:8501
-
-## ☁️ AWS EC2 Deployment
-
-The application is deployed on an **AWS EC2 Ubuntu 24.04 LTS** instance in the **Asia Pacific (Mumbai) / ap-south-1** region.
-
-Deployment flow:
-
-```text
-Docker Hub
-   |
-   | docker pull
-   v
-AWS EC2
-   |
-   +--> backend container
-   |
-   +--> frontend container
-           |
-           v
-       Port 8501
-           |
-           v
-      Public Internet
-```
-
-The backend is accessible only through the Docker network, while port **8501** is exposed through the EC2 security group for the Streamlit application.
-
-### Current deployment
-
-- **Frontend:** Port 8501
-- **Backend:** Port 8000 internally
-- **Hosting:** AWS EC2
-- **Containerization:** Docker
-- **Registry:** Docker Hub
-
-## 💻 Local Setup
-
-### 1. Clone the repository
-
-```bash
-git clone https://github.com/rraunak41/Insurance_Premium_Prediction.git
-cd Insurance_Premium_Prediction
-```
-
-### 2. Create a virtual environment
-
-Windows PowerShell:
-
-```powershell
-python -m venv myenv
-.\myenv\Scripts\Activate.ps1
-```
-
-### 3. Install backend dependencies
-
-```bash
-pip install -r requirements-backend.txt
-```
-
-### 4. Start FastAPI
-
-```bash
-uvicorn app:app --reload
-```
-
-The API will be available at:
-
-http://localhost:8000
-
-### 5. Start Streamlit
-
-Open another terminal and run:
-
-```bash
-pip install -r requirements-frontend.txt
-streamlit run frontend.py
-```
-
-The frontend will be available at:
-
-http://localhost:8501
-
-## 🤖 Model
-
-The application loads the trained model from:
-
-```text
-model.pkl
-```
-
-The model is loaded by `predict.py` and used by the FastAPI `/predict` endpoint.
-
-If `model.pkl` is not included in a fresh clone, place the trained model artifact in the project root before running the backend or building the Docker image.
-
-## ⚠️ Deployment Note
-
-The AWS demo currently uses the EC2 instance's public IPv4 address. If the EC2 instance is stopped and started again, AWS may assign a different public IP unless an Elastic IP is configured.
-
-Therefore, the Live Demo URL may need to be updated in this README after an EC2 public IP change.
-
-## 📌 Project Purpose
-
-This project was built to understand the complete workflow of taking a machine-learning model and exposing it as a web application:
-
-```text
-ML Model
-   ↓
-FastAPI API
-   ↓
-Streamlit UI
-   ↓
-Docker
-   ↓
-Docker Hub
-   ↓
-AWS EC2
-   ↓
-Live Application
-```
-
+The original project used Docker Hub and an AWS EC2 instance in Mumbai.
+The [previous deployment](http://13.233.131.56:8501) uses a changeable public
+IP and plain HTTP. Its availability and version are unverified. Use the local
+build for the walkthrough.
